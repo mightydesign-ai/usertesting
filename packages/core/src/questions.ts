@@ -71,11 +71,12 @@ function toElement(q: Question): Record<string, unknown> {
         type: "rating",
         rateMin: 0,
         rateMax: 10,
+        displayMode: "buttons",
         minRateDescription: "Not likely",
         maxRateDescription: "Very likely",
       };
     case "rating":
-      return { ...base, type: "rating", rateMin: 1, rateMax: 5 };
+      return { ...base, type: "rating", rateMin: 1, rateMax: 5, displayMode: "buttons" };
     case "single":
       return { ...base, type: "radiogroup", choices: q.choices ?? [] };
     case "multi":
