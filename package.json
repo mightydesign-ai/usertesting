@@ -1,0 +1,23 @@
+{
+  "name": "usertest",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:snippet": "npm -w @usertest/snippet run build",
+    "dev": "npm run build:snippet && npm -w @usertest/web run dev",
+    "build": "npm run build:snippet && npm -w @usertest/web run build",
+    "start": "npm -w @usertest/web run start",
+    "db:migrate": "npm -w @usertest/web run db:migrate",
+    "test": "vitest run",
+    "typecheck": "npm -w @usertest/web run typecheck && npm -w @usertest/snippet run typecheck"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

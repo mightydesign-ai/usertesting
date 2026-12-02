@@ -1,0 +1,63 @@
+import "server-only";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { one } from "./db";
+import { env } from "./env";
+import { signLoginToken, verifyLoginToken } from "./tokens";
+
+const COOKIE = "ut_login";
+
+export type CurrentUser = {
+  userId: string;
+  email: string;
+  orgId: string;
+  orgName: string;
+  region: string;
+  publicKey: string;
+};
+
+export async function startLogin(userId: string, orgId: string) {
+  const token = await signLoginToken({ uid: userId, org: orgId }, env.authSecret);
+  (await cookies()).set(COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: env.publicUrl.startsWith("https://"),
+    path: "/",
+    maxAge: 60 * 60 * 24 * 7,
+  });
+}
+
+export async function endLogin() {
+  (await cookies()).delete(COOKIE);
+}
+
+export async function currentUser(): Promise<CurrentUser | null> {
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (!token) return null;
+  const claims = await verifyLoginToken(token, env.authSecret);
+  if (!claims) return null;
+  // Re-check membership on every request so removed users lose access immediately.
+  const row = await one<{ email: string; name: string; region: string; public_key: string }>(
+    `SELECT u.email, o.name, o.region, o.public_key
+       FROM memberships m
+       JOIN users u ON u.id = m.user_id
+       JOIN organizations o ON o.id = m.org_id
+      WHERE m.user_id = $1 AND m.org_id = $2`,
+    [claims.uid, claims.org]
+  );
+  if (!row) return null;
+  return {
+    userId: claims.uid,
+    email: row.email,
+    orgId: claims.org,
+    orgName: row.name,
+    region: row.region,
+    publicKey: row.public_key,
+  };
+}
+
+export async function requireUser(): Promise<CurrentUser> {
+  const user = await currentUser();
+  if (!user) redirect("/login");
+  return user;
+}
