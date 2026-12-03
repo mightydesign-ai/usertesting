@@ -1,0 +1,58 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { hashPassword, verifyPassword } from "./passwords";
+import { LocalStorage, assertSafeKey, chunkKey } from "./storage";
+import { signLoginToken, signUploadToken, verifyLoginToken, verifyUploadToken } from "./tokens";
+
+const secret = new TextEncoder().encode("x".repeat(40));
+const otherSecret = new TextEncoder().encode("y".repeat(40));
+
+describe("passwords", () => {
+  it("verifies the right password only", async () => {
+    const hash = await hashPassword("correct horse battery");
+    expect(hash.startsWith("scrypt$")).toBe(true);
+    expect(await verifyPassword("correct horse battery", hash)).toBe(true);
+    expect(await verifyPassword("wrong", hash)).toBe(false);
+    expect(await verifyPassword("x", "garbage")).toBe(false);
+  });
+});
+
+describe("tokens", () => {
+  it("round-trips upload tokens", async () => {
+    const t = await signUploadToken({ sid: "s1", org: "o1", study: "st1" }, secret);
+    expect(await verifyUploadToken(t, secret)).toEqual({ sid: "s1", org: "o1", study: "st1" });
+  });
+
+  it("rejects tokens signed with another secret or for another purpose", async () => {
+    const upload = await signUploadToken({ sid: "s1", org: "o1", study: null }, secret);
+    const login = await signLoginToken({ uid: "u1", org: "o1" }, secret);
+    expect(await verifyUploadToken(upload, otherSecret)).toBeNull();
+    // A login cookie can't be used as an upload token, and the reverse.
+    expect(await verifyUploadToken(login, secret)).toBeNull();
+    expect(await verifyLoginToken(upload, secret)).toBeNull();
+    expect(await verifyLoginToken(login, secret)).toEqual({ uid: "u1", org: "o1" });
+    expect(await verifyUploadToken("not-a-token", secret)).toBeNull();
+  });
+});
+
+describe("storage", () => {
+  it("rejects keys that could escape the storage root", () => {
+    expect(() => assertSafeKey("../etc/passwd")).toThrow();
+    expect(() => assertSafeKey("/abs")).toThrow();
+    expect(() => assertSafeKey("orgs/a b")).toThrow();
+    expect(() => assertSafeKey(chunkKey("o", "s", 3, "json.gz"))).not.toThrow();
+  });
+
+  it("writes, reads and deletes by prefix", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "ut-storage-"));
+    const s = new LocalStorage(root);
+    const key = chunkKey("org1", "sess1", 0, "json.gz");
+    await s.put(key, Buffer.from("hello"));
+    expect((await s.get(key)).toString()).toBe("hello");
+    expect(await readFile(path.join(root, "orgs/org1/sessions/sess1/000000.json.gz"), "utf8")).toBe("hello");
+    await s.deletePrefix("orgs/org1/sessions/sess1/");
+    await expect(s.get(key)).rejects.toThrow();
+  });
+});
