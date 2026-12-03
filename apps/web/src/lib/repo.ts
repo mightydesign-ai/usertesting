@@ -84,6 +84,10 @@ export async function findUserForLogin(email: string) {
   );
 }
 
+export async function setRetentionDays(orgId: string, days: number) {
+  await query("UPDATE organizations SET retention_days = $2 WHERE id = $1", [orgId, days]);
+}
+
 export async function orgByPublicKey(publicKey: string) {
   return one<{ id: string; region: string }>("SELECT id, region FROM organizations WHERE public_key = $1", [publicKey]);
 }

@@ -11,8 +11,9 @@ import {
   type StudyType,
   type Task,
 } from "@usertest/core";
-import { requireUser } from "@/lib/auth";
+import { requireOwner, requireUser } from "@/lib/auth";
 import { createInvite, createStudy, getStudy, updateStudy } from "@/lib/repo";
+import { deleteStudyData } from "@/lib/retention";
 
 const TYPES: StudyType[] = ["recording", "survey", "task"];
 const STATUSES: StudyStatus[] = ["draft", "active", "closed"];
@@ -84,4 +85,13 @@ export async function createInviteAction(studyId: string, form: FormData) {
   const label = String(form.get("label") ?? "").trim().slice(0, 120) || null;
   await createInvite(user.orgId, studyId, label);
   revalidatePath(`/studies/${studyId}`);
+}
+
+/** Deletes a study with all its sessions, recordings, task results, answers and invite links. */
+export async function deleteStudyAction(studyId: string) {
+  const user = await requireOwner();
+  const study = await getStudy(user.orgId, studyId);
+  if (study) await deleteStudyData(user.orgId, study.id);
+  revalidatePath("/");
+  redirect("/?deleted=1");
 }

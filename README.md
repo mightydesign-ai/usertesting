@@ -68,11 +68,13 @@ The end-to-end test signs up, creates all three study types, visits a separate "
 - **Task tests, snippet mode:** the runner opens the site with `#ut=<token>`. The snippet removes the token from the address bar, records into that session, and reports page URLs to the runner window so tasks can complete automatically.
 - **Task tests, screen mode:** the runner records the shared screen (and optionally the mic) with `MediaRecorder`, uploading 5-second WebM chunks in order.
 - **Tenant isolation:** every query that reads tenant data filters by `org_id`. The dashboard re-checks membership on every request.
+- **Rate limits:** fixed-window counters in Postgres, shared by every instance in the region. Snippet config, session starts, chunks, answers and task results are limited per visitor IP, per organization or per session; login is limited per IP and per email (hashed), signup per IP. Over the limit, the API answers `429` with `Retry-After`, and the snippet and task runner hold their data and retry. Per-IP limits need `TRUSTED_IP_HEADER` (see `.env.example`). Every limit can be overridden with `RATE_LIMIT_<NAME>`.
+- **Data retention:** each organization chooses how long tester data is kept (7 days to 2 years, default 90 days) under **Settings**. A sweep runs every hour inside the app (`RETENTION_SWEEP_MINUTES`), or from an external cron through `POST /api/internal/retention` with `CRON_SECRET`. It deletes recording files first and database rows second, so a storage failure is retried rather than leaving orphaned files. A Postgres advisory lock keeps instances from sweeping at the same time. Researchers can also delete a single session (for a tester's deletion request), and owners can delete a whole study.
 
 ## Not done yet (before real customers)
 
-- Rate limiting and abuse protection on the public ingest API.
-- Data retention: automatic deletion of recordings after N days, and deleting a tester's data on request.
+- Bot and abuse detection beyond rate limits (for example CAPTCHA on signup, or blocking known bad networks).
+- Finding every session of one tester across studies (deletion requests currently go session by session), and deleting a whole organization.
 - Email invites and password reset (invites are copyable links for now). Multiple users per organization.
 - The global control plane for multi-region signup, and a second region.
 - A queue in front of ingest and ClickHouse for analytics, when volume needs them.

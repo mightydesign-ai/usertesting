@@ -56,3 +56,26 @@ describe("storage", () => {
     await expect(s.get(key)).rejects.toThrow();
   });
 });
+
+describe("rate limit helpers", () => {
+  it("puts times in fixed windows", async () => {
+    const { windowStart } = await import("./rateLimit");
+    expect(windowStart(125_000, 60)).toBe(120_000);
+    expect(windowStart(119_999, 60)).toBe(60_000);
+  });
+
+  it("reads the client IP only from the configured trusted header", async () => {
+    const { clientIp } = await import("./rateLimit");
+    const h = new Headers({ "x-forwarded-for": "6.6.6.6, 1.2.3.4, 10.0.0.1", "cf-connecting-ip": "9.9.9.9" });
+    delete process.env.TRUSTED_IP_HEADER;
+    expect(clientIp(h)).toBeNull();
+    process.env.TRUSTED_IP_HEADER = "x-forwarded-for";
+    expect(clientIp(h)).toBe("10.0.0.1"); // a forged first entry is ignored
+    process.env.TRUSTED_PROXY_HOPS = "2";
+    expect(clientIp(h)).toBe("1.2.3.4");
+    process.env.TRUSTED_IP_HEADER = "cf-connecting-ip";
+    expect(clientIp(h)).toBe("9.9.9.9");
+    delete process.env.TRUSTED_IP_HEADER;
+    delete process.env.TRUSTED_PROXY_HOPS;
+  });
+});

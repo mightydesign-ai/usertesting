@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DeleteForm } from "@/components/DeleteForm";
 import { ReplayPlayerClient } from "@/components/ReplayPlayerClient";
 import { requireUser } from "@/lib/auth";
 import { getSession, responsesForSession, taskResultsForSession } from "@/lib/repo";
+import { deleteSessionAction } from "../actions";
 
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -11,6 +13,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   if (!session) notFound();
   const [results, answers] = await Promise.all([taskResultsForSession(user.orgId, id), responsesForSession(user.orgId, id)]);
   const tasks = session.tasks ?? [];
+  const deletesOn = new Date(session.started_at.getTime() + user.retentionDays * 86_400_000);
 
   return (
     <main>
@@ -20,7 +23,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       <h1>Session {session.started_at.toLocaleString("en-CA")}</h1>
       <p className="muted small">
         {session.recording_kind === "video" ? "Screen video" : "Page recording"} · {session.platform} · {session.page_url ?? "no URL"} ·{" "}
-        {session.ended_at ? "ended" : "in progress or abandoned"}
+        {session.ended_at ? "ended" : "in progress or abandoned"} · deleted automatically on {deletesOn.toLocaleDateString("en-CA")}
       </p>
       <div className="card">
         <ReplayPlayerClient sessionId={session.id} kind={session.recording_kind} />
@@ -56,6 +59,12 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           })}
         </div>
       )}
+
+      <DeleteForm
+        action={deleteSessionAction.bind(null, session.id)}
+        label="Delete session"
+        warning="This deletes the recording, task results and answers from this session. It can't be undone."
+      />
     </main>
   );
 }

@@ -1,5 +1,6 @@
 import { normalizeTaskConfig } from "@usertest/core";
 import { HttpError, handle, json, preflight, uploadClaims } from "@/lib/http";
+import { RULES, clientIp, limit } from "@/lib/rateLimit";
 import { getStudy } from "@/lib/repo";
 
 export const OPTIONS = preflight;
@@ -11,6 +12,7 @@ export const OPTIONS = preflight;
 export const GET = handle(async (req: Request) => {
   const claims = await uploadClaims(req);
   if (!claims.study) throw new HttpError(404, "No study for this session");
+  await limit([RULES.taskResultSession, claims.sid]);
   const study = await getStudy(claims.org, claims.study);
   if (!study || study.type !== "task" || study.status !== "active") throw new HttpError(404, "This test is not active");
   const config = normalizeTaskConfig(study.config);

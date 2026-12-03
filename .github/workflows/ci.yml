@@ -29,6 +29,7 @@ jobs:
       AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
       STORAGE_DRIVER: local
       STORAGE_DIR: ./data/storage
+      CRON_SECRET: ci-only-cron-secret-ci-only-cron-secret
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

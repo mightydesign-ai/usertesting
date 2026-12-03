@@ -34,6 +34,12 @@ class UploadQueue {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const res = await fetch(this.url, { method: "POST", headers: { Authorization: `Bearer ${this.token}`, "Content-Type": contentType }, body });
+          if (res.status === 429) {
+            // Sending too fast: wait as long as the server asks, then retry.
+            const wait = Math.min(Number(res.headers.get("Retry-After")) || 5, 60);
+            await new Promise((r) => setTimeout(r, wait * 1000));
+            continue;
+          }
           if (res.ok || res.status < 500) return;
         } catch {
           /* retry */

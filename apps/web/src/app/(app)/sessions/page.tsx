@@ -2,12 +2,14 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { listSessions } from "@/lib/repo";
 
-export default async function SessionsPage() {
+export default async function SessionsPage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
+  const { deleted } = await searchParams;
   const user = await requireUser();
   const sessions = await listSessions(user.orgId);
   return (
     <main>
       <h1>Sessions</h1>
+      {deleted && <p className="notice" role="status">Session deleted.</p>}
       <div className="card table-wrap">
         {sessions.length === 0 ? (
           <p className="muted">No sessions yet. Install the snippet and set a recording study to Live.</p>

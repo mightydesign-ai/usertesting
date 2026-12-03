@@ -1,14 +1,22 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { normalizeConfig } from "@usertest/core";
+import { DeleteForm } from "@/components/DeleteForm";
 import { StudyEditor } from "@/components/StudyEditor";
 import { requireUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { getStudy, listInvites, listResponses, listSessions, taskSummary } from "@/lib/repo";
-import { createInviteAction } from "../actions";
+import { createInviteAction, deleteStudyAction } from "../actions";
 
-export default async function StudyPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StudyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ deleted?: string }>;
+}) {
   const { id } = await params;
+  const { deleted } = await searchParams;
   const user = await requireUser();
   const study = await getStudy(user.orgId, id);
   if (!study) notFound();
@@ -29,6 +37,7 @@ export default async function StudyPage({ params }: { params: Promise<{ id: stri
     <main>
       <p className="small"><Link href="/">← Studies</Link></p>
       <h1>{study.name}</h1>
+      {deleted === "session" && <p className="notice" role="status">Session deleted.</p>}
 
       <StudyEditor
         studyId={study.id}
@@ -150,6 +159,13 @@ export default async function StudyPage({ params }: { params: Promise<{ id: stri
             </div>
           )}
         </div>
+      )}
+      {user.role === "owner" && (
+        <DeleteForm
+          action={deleteStudyAction.bind(null, study.id)}
+          label="Delete study"
+          warning="This deletes the study and everything collected for it: sessions, recordings, task results, answers and invite links. It can't be undone."
+        />
       )}
     </main>
   );

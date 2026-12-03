@@ -14,6 +14,8 @@ export type CurrentUser = {
   orgName: string;
   region: string;
   publicKey: string;
+  role: "owner" | "member";
+  retentionDays: number;
 };
 
 export async function startLogin(userId: string, orgId: string) {
@@ -37,8 +39,8 @@ export async function currentUser(): Promise<CurrentUser | null> {
   const claims = await verifyLoginToken(token, env.authSecret);
   if (!claims) return null;
   // Re-check membership on every request so removed users lose access immediately.
-  const row = await one<{ email: string; name: string; region: string; public_key: string }>(
-    `SELECT u.email, o.name, o.region, o.public_key
+  const row = await one<{ email: string; name: string; region: string; public_key: string; role: "owner" | "member"; retention_days: number }>(
+    `SELECT u.email, o.name, o.region, o.public_key, m.role, o.retention_days
        FROM memberships m
        JOIN users u ON u.id = m.user_id
        JOIN organizations o ON o.id = m.org_id
@@ -53,11 +55,20 @@ export async function currentUser(): Promise<CurrentUser | null> {
     orgName: row.name,
     region: row.region,
     publicKey: row.public_key,
+    role: row.role,
+    retentionDays: row.retention_days,
   };
 }
 
 export async function requireUser(): Promise<CurrentUser> {
   const user = await currentUser();
   if (!user) redirect("/login");
+  return user;
+}
+
+/** For settings and deleting whole studies. Every member can still delete a single session. */
+export async function requireOwner(): Promise<CurrentUser> {
+  const user = await requireUser();
+  if (user.role !== "owner") throw new Error("Only an organization owner can do this.");
   return user;
 }
