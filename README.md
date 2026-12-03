@@ -33,14 +33,19 @@ e2e/smoke.mjs     End-to-end test in a real browser
 
 ## Run it locally
 
-Needs Node 22 and Postgres 16 (`docker compose up -d` starts one).
+Needs [Node.js 22](https://nodejs.org) and Postgres 16. The easiest way to get Postgres is [Docker Desktop](https://www.docker.com/products/docker-desktop/) and `docker compose up -d`, which starts one with the settings `.env.example` expects.
 
 ```bash
+git clone https://github.com/mightydesign-ai/usertesting.git
+cd usertesting
 npm install
+docker compose up -d                      # Postgres on localhost:5432
 cp .env.example apps/web/.env.local      # then set AUTH_SECRET to 32+ random characters
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/usertest npm run db:migrate
 npm run dev                               # http://localhost:3000
 ```
+
+Emails (invitations, password reset) are printed in the terminal running `npm run dev`, so you can open their links without an email provider.
 
 Sign up, create a study, and follow **Install snippet** to add the snippet to a test page.
 
