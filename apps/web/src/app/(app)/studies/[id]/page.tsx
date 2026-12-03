@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { normalizeConfig } from "@usertest/core";
+import { ActionForm } from "@/components/ActionForm";
 import { DeleteForm } from "@/components/DeleteForm";
 import { StudyEditor } from "@/components/StudyEditor";
 import { requireUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { getStudy, listInvites, listResponses, listSessions, taskSummary } from "@/lib/repo";
-import { createInviteAction, deleteStudyAction } from "../actions";
+import { mailEnabled } from "@/lib/mail";
+import { createInviteAction, deleteStudyAction, emailTesterInvitesAction } from "../actions";
 
 export default async function StudyPage({
   params,
@@ -69,6 +71,18 @@ export default async function StudyPage({
             <input name="label" type="text" placeholder="Label (optional), e.g. Panel batch 1" style={{ maxWidth: 320 }} />
             <button type="submit">Create invite link</button>
           </form>
+          {mailEnabled() && (
+            <>
+              <h3>Or email testers their own links</h3>
+              <ActionForm action={emailTesterInvitesAction.bind(null, study.id)} submitLabel="Send invitations">
+                <label htmlFor="tester-emails">Email addresses (one per line, or separated by commas)</label>
+                <textarea id="tester-emails" name="emails" rows={3} placeholder={"ana@example.com\nli@example.com"} />
+                <label htmlFor="tester-note">Personal note (optional)</label>
+                <textarea id="tester-note" name="note" rows={2} maxLength={1000} />
+                <p className="muted small">Each person gets their own link. Only a masked address is kept with the link.</p>
+              </ActionForm>
+            </>
+          )}
           {invites.length > 0 && (
             <div className="table-wrap">
               <table>

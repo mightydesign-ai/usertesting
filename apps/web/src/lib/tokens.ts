@@ -26,10 +26,11 @@ export async function verifyUploadToken(token: string, secret: Uint8Array): Prom
   }
 }
 
-export type LoginClaims = { uid: string; org: string };
+/** `ver` is the user's session_version when the cookie was issued; a password reset bumps it. */
+export type LoginClaims = { uid: string; org: string; ver: number };
 
 export async function signLoginToken(claims: LoginClaims, secret: Uint8Array): Promise<string> {
-  return new SignJWT({ org: claims.org })
+  return new SignJWT({ org: claims.org, ver: claims.ver })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.uid)
     .setAudience("login")
@@ -42,7 +43,7 @@ export async function verifyLoginToken(token: string, secret: Uint8Array): Promi
   try {
     const { payload } = await jwtVerify(token, secret, { audience: "login", algorithms: ["HS256"] });
     if (typeof payload.sub !== "string" || typeof payload.org !== "string") return null;
-    return { uid: payload.sub, org: payload.org };
+    return { uid: payload.sub, org: payload.org, ver: typeof payload.ver === "number" ? payload.ver : 0 };
   } catch {
     return null;
   }

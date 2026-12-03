@@ -84,6 +84,9 @@ export async function sweepExpired(now = new Date()): Promise<SweepResult> {
         [now]
       );
       const rateLimitRows = await query("DELETE FROM rate_limits WHERE window_start < $1::timestamptz - interval '1 day' RETURNING 1", [now]);
+      // Expired or used tokens: team invitations (kept 30 days for the pending list) and reset links.
+      await query("DELETE FROM team_invites WHERE expires_at < $1::timestamptz - interval '30 days'", [now]);
+      await query("DELETE FROM password_resets WHERE expires_at < $1::timestamptz - interval '1 day'", [now]);
       return { sessions, responses: responses.length, rateLimitRows: rateLimitRows.length };
     } finally {
       await client.query("SELECT pg_advisory_unlock($1)", [SWEEP_LOCK]);

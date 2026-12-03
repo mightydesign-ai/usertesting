@@ -6,7 +6,7 @@
 // A tiny "customer site" is served on another port so the snippet runs cross-origin, as in production.
 import http from "node:http";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import pg from "pg";
@@ -22,6 +22,20 @@ const email = `e2e+${Date.now()}@example.com`;
 const step = (msg) => console.log(`• ${msg}`);
 // The retention sweep endpoint needs CRON_SECRET; the app under test must be started with the same value.
 const CRON_SECRET = process.env.CRON_SECRET ?? "";
+// With MAIL_DRIVER=file the app writes each email to MAIL_DIR, and these steps read the links from there.
+const MAIL_DIR = process.env.MAIL_DRIVER === "file" ? path.resolve("apps/web", process.env.MAIL_DIR ?? "./data/mail") : null;
+async function waitForMail(to, pattern) {
+  for (let i = 0; i < 50; i++) {
+    const files = existsSync(MAIL_DIR) ? readdirSync(MAIL_DIR).sort().reverse() : [];
+    for (const f of files) {
+      const m = JSON.parse(readFileSync(path.join(MAIL_DIR, f), "utf8"));
+      const link = m.to === to && m.text.match(pattern);
+      if (link) return link[0];
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`no email to ${to} matching ${pattern}`);
+}
 
 let publicKey = "";
 const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
@@ -244,6 +258,106 @@ try {
   await r.waitForSelector("[role=status]:has-text('Study deleted.')");
   assert.ok(!(await r.isVisible("text=Pricing NPS")), "the deleted study should be gone from the list");
   assert.equal((await r.goto(surveyUrl)).status(), 404);
+
+  if (MAIL_DIR) {
+    step("an owner invites a teammate by email, who joins with a new password");
+    const mate = `mate+${Date.now()}@example.com`;
+    await r.goto(`${BASE}/settings`);
+    await r.fill("input[aria-label=\"Teammate's email\"]", mate);
+    await r.click("button:has-text('Send invitation')");
+    await r.waitForSelector(`[role=status]:has-text('Invitation sent to ${mate}')`);
+    await r.reload();
+    await r.waitForSelector(`li:has-text('${mate}')`);
+    const joinLink = await waitForMail(mate, /http\S+\/join\/[A-Za-z0-9_-]+/);
+    const mateCtx = await browser.newContext();
+    const m = await mateCtx.newPage();
+    await m.goto(joinLink);
+    await m.fill("#password", "teammate first password");
+    await m.click("button:has-text('Join Acme Research')");
+    await m.waitForURL(`${BASE}/`);
+    await m.goto(`${BASE}/settings`);
+    await m.waitForSelector("text=Only an organization owner can change this.");
+    assert.ok(!(await m.isVisible("text=Invite a teammate")), "members can't invite");
+    assert.equal((await m.goto(joinLink)).status(), 200);
+    await m.waitForSelector("text=This invitation has expired");
+    await r.goto(`${BASE}/settings`);
+    assert.equal(await r.locator("[data-testid=member-row]").count(), 2);
+
+    step("the teammate resets a forgotten password, which signs out their other browser");
+    const resetCtx = await browser.newContext();
+    const rp = await resetCtx.newPage();
+    await rp.goto(`${BASE}/login`);
+    await rp.click("text=Forgot your password?");
+    await rp.waitForURL(/\/forgot$/);
+    await rp.waitForLoadState("networkidle"); // let the form hydrate before submitting
+    await rp.fill("#email", mate);
+    await rp.click("button:has-text('Send reset link')");
+    await rp.waitForSelector("[role=status]:has-text('If that email has an account')");
+    const resetLink = await waitForMail(mate, /http\S+\/reset\/[A-Za-z0-9_-]+/);
+    await rp.goto(resetLink);
+    await rp.fill("#password", "teammate second password");
+    await rp.click("button:has-text('Save password and sign in')");
+    await rp.waitForURL(`${BASE}/`);
+    await m.goto(`${BASE}/`);
+    await m.waitForURL(/\/login/);
+    await m.fill("#email", mate);
+    await m.fill("#password", "teammate first password");
+    await m.click("button[type=submit]");
+    await m.waitForSelector("[role=alert]:has-text('incorrect')");
+    assert.equal((await rp.goto(resetLink)).status(), 200);
+    await rp.waitForSelector("text=This link has expired");
+    await resetCtx.close();
+
+    step("the owner removes the teammate, who loses access at once");
+    await m.fill("#email", mate);
+    await m.fill("#password", "teammate second password");
+    await m.click("button[type=submit]");
+    await m.waitForURL(`${BASE}/`);
+    await r.goto(`${BASE}/settings`);
+    await r.locator(`[data-testid=member-row]:has-text('${mate}') button:has-text('Remove')`).click();
+    await r.waitForFunction(() => document.querySelectorAll("[data-testid=member-row]").length === 1);
+    await m.goto(`${BASE}/`);
+    await m.waitForURL(/\/login/);
+    await mateCtx.close();
+
+    step("an existing user joins a second organization and switches between them");
+    const org3 = await browser.newContext();
+    const p3 = await org3.newPage();
+    await p3.goto(`${BASE}/signup`);
+    await p3.fill("#orgName", "Beta Labs");
+    await p3.fill("#email", `beta+${Date.now()}@example.com`);
+    await p3.fill("#password", "beta labs password");
+    await p3.click("button[type=submit]");
+    await p3.waitForURL(`${BASE}/`);
+    await p3.goto(`${BASE}/settings`);
+    await p3.fill("input[aria-label=\"Teammate's email\"]", email);
+    await p3.click("button:has-text('Send invitation')");
+    await p3.waitForSelector("[role=status]:has-text('Invitation sent')");
+    await org3.close();
+    await r.goto(await waitForMail(email, /http\S+\/join\/[A-Za-z0-9_-]+/));
+    assert.ok(!(await r.isVisible("#password")), "a signed-in invitee joins without a password");
+    await r.click("button:has-text('Join Beta Labs')");
+    await r.waitForURL(`${BASE}/`);
+    assert.equal((await r.locator("select[aria-label=Organization] option:checked").textContent()).trim(), "Beta Labs");
+    await r.selectOption("select[aria-label=Organization]", { label: "Acme Research" });
+    await r.click("button:has-text('Switch')");
+    await r.waitForSelector("text=Find pricing");
+
+    step("a researcher emails testers their own invite links");
+    await r.goto(taskUrl);
+    await r.fill("#tester-emails", "tester1@example.com, tester2@example.com");
+    await r.click("button:has-text('Send invitations')");
+    await r.waitForSelector("[role=status]:has-text('Sent 2 invitations')");
+    const testerLink = await waitForMail("tester1@example.com", /http\S+\/t\/inv_[A-Za-z0-9_-]+/);
+    await r.reload();
+    await r.waitForSelector("td:has-text('Emailed t•••@example.com')");
+    assert.ok(!(await r.content()).includes("tester1@example.com"), "the full tester address isn't stored with the invite");
+    const tp = await (await browser.newContext()).newPage();
+    await tp.goto(testerLink);
+    await tp.waitForSelector("text=I agree to be recorded for this test");
+  } else {
+    console.log("  (skipped team and email steps: set MAIL_DRIVER=file to run them)");
+  }
 
   step("repeated failed logins for one email are rate limited");
   const attacker = await browser.newContext();

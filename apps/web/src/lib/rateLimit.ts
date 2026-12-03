@@ -25,6 +25,13 @@ export const RULES = {
   loginIp: { name: "login_ip", max: 20, windowSeconds: 300 },
   loginEmail: { name: "login_email", max: 10, windowSeconds: 900 },
   signupIp: { name: "signup_ip", max: 5, windowSeconds: 3600 },
+  forgotIp: { name: "forgot_ip", max: 10, windowSeconds: 3600 },
+  forgotEmail: { name: "forgot_email", max: 3, windowSeconds: 3600 },
+  // Token pages: guessing a 32-byte token is hopeless, but this also caps password guesses on join.
+  tokenIp: { name: "token_ip", max: 20, windowSeconds: 900 },
+  joinInvite: { name: "join_invite", max: 10, windowSeconds: 900 },
+  teamInviteOrg: { name: "team_invite_org", max: 30, windowSeconds: 3600 },
+  testerEmailOrg: { name: "tester_email_org", max: 200, windowSeconds: 3600 },
 } satisfies Record<string, Rule>;
 
 function maxFor(rule: Rule) {

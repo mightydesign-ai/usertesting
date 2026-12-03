@@ -94,3 +94,5 @@ pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px
 details.delete { margin: 24px 0 8px; }
 details.delete summary { cursor: pointer; color: var(--danger); font-size: 0.9rem; }
 details.delete p { margin: 8px 0; }
+ul.plain { list-style: none; padding: 0; margin: 8px 0; }
+ul.plain li { padding: 4px 0; }

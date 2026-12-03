@@ -27,12 +27,12 @@ describe("tokens", () => {
 
   it("rejects tokens signed with another secret or for another purpose", async () => {
     const upload = await signUploadToken({ sid: "s1", org: "o1", study: null }, secret);
-    const login = await signLoginToken({ uid: "u1", org: "o1" }, secret);
+    const login = await signLoginToken({ uid: "u1", org: "o1", ver: 3 }, secret);
     expect(await verifyUploadToken(upload, otherSecret)).toBeNull();
     // A login cookie can't be used as an upload token, and the reverse.
     expect(await verifyUploadToken(login, secret)).toBeNull();
     expect(await verifyLoginToken(upload, secret)).toBeNull();
-    expect(await verifyLoginToken(login, secret)).toEqual({ uid: "u1", org: "o1" });
+    expect(await verifyLoginToken(login, secret)).toEqual({ uid: "u1", org: "o1", ver: 3 });
     expect(await verifyUploadToken("not-a-token", secret)).toBeNull();
   });
 });
@@ -77,5 +77,19 @@ describe("rate limit helpers", () => {
     expect(clientIp(h)).toBe("9.9.9.9");
     delete process.env.TRUSTED_IP_HEADER;
     delete process.env.TRUSTED_PROXY_HOPS;
+  });
+});
+
+describe("team tokens", () => {
+  it("stores only a hash and masks emails", async () => {
+    const { newToken, hashToken, maskEmail, normalizeEmail } = await import("./team");
+    const a = newToken();
+    const b = newToken();
+    expect(a.token).not.toBe(b.token);
+    expect(a.token.length).toBeGreaterThanOrEqual(43);
+    expect(a.hash).toBe(hashToken(a.token));
+    expect(a.hash).not.toContain(a.token);
+    expect(maskEmail("jane@example.com")).toBe("j•••@example.com");
+    expect(normalizeEmail("  Jane@Example.COM ")).toBe("jane@example.com");
   });
 });

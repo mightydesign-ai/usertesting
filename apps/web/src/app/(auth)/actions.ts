@@ -1,12 +1,12 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { endLogin, startLogin } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { hashPassword, verifyPassword } from "@/lib/passwords";
-import { RULES, RateLimitError, clientIp, limit } from "@/lib/rateLimit";
+import { checkLimits, emailKey } from "@/lib/formLimits";
+import { RULES, clientIp } from "@/lib/rateLimit";
 import { createOrgWithOwner, findUserForLogin } from "@/lib/repo";
 
 export type FormState = { error?: string };
@@ -15,23 +15,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // A well-formed hash that matches no password, checked when the email has no account.
 const DUMMY_HASH =
   "scrypt$00000000000000000000000000000000$" + "0".repeat(128);
-
-/** Runs the limits and returns a form error instead of throwing when one is exceeded. */
-async function checkLimits(...checks: Parameters<typeof limit>): Promise<string | null> {
-  try {
-    await limit(...checks);
-    return null;
-  } catch (err) {
-    if (err instanceof RateLimitError) {
-      const minutes = Math.ceil(err.retryAfter / 60);
-      return `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
-    }
-    throw err;
-  }
-}
-
-// Emails are hashed before they're used as a rate-limit key, so the counters table holds no addresses.
-const emailKey = (email: string) => createHash("sha256").update(email).digest("base64url");
 
 export async function signup(_prev: FormState, form: FormData): Promise<FormState> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();

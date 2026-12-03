@@ -19,7 +19,8 @@ export type CurrentUser = {
 };
 
 export async function startLogin(userId: string, orgId: string) {
-  const token = await signLoginToken({ uid: userId, org: orgId }, env.authSecret);
+  const user = await one<{ session_version: number }>("SELECT session_version FROM users WHERE id = $1", [userId]);
+  const token = await signLoginToken({ uid: userId, org: orgId, ver: user?.session_version ?? 0 }, env.authSecret);
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -38,14 +39,15 @@ export async function currentUser(): Promise<CurrentUser | null> {
   if (!token) return null;
   const claims = await verifyLoginToken(token, env.authSecret);
   if (!claims) return null;
-  // Re-check membership on every request so removed users lose access immediately.
+  // Re-check membership on every request so removed users lose access immediately,
+  // and the session version so a password reset signs out other browsers.
   const row = await one<{ email: string; name: string; region: string; public_key: string; role: "owner" | "member"; retention_days: number }>(
     `SELECT u.email, o.name, o.region, o.public_key, m.role, o.retention_days
        FROM memberships m
        JOIN users u ON u.id = m.user_id
        JOIN organizations o ON o.id = m.org_id
-      WHERE m.user_id = $1 AND m.org_id = $2`,
-    [claims.uid, claims.org]
+      WHERE m.user_id = $1 AND m.org_id = $2 AND u.session_version = $3`,
+    [claims.uid, claims.org, claims.ver]
   );
   if (!row) return null;
   return {

@@ -11,7 +11,13 @@ import {
   type StudyType,
   type Task,
 } from "@usertest/core";
+import type { ActionState } from "@/components/ActionForm";
 import { requireOwner, requireUser } from "@/lib/auth";
+import { env } from "@/lib/env";
+import { checkLimits } from "@/lib/formLimits";
+import { mailEnabled, sendMail } from "@/lib/mail";
+import { RULES } from "@/lib/rateLimit";
+import { EMAIL, maskEmail, normalizeEmail } from "@/lib/team";
 import { createInvite, createStudy, getStudy, updateStudy } from "@/lib/repo";
 import { deleteStudyData } from "@/lib/retention";
 
@@ -94,4 +100,48 @@ export async function deleteStudyAction(studyId: string) {
   if (study) await deleteStudyData(user.orgId, study.id);
   revalidatePath("/");
   redirect("/?deleted=1");
+}
+
+const MAX_EMAILS_PER_SEND = 50;
+
+/**
+ * Emails each tester their own invite link. Only a masked address is kept as the invite's label
+ * (for example "Emailed j•••@example.com"), so the study doesn't hold a list of testers' emails.
+ */
+export async function emailTesterInvitesAction(studyId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const study = await getStudy(user.orgId, studyId);
+  if (!study || study.type !== "task") return { error: "Study not found." };
+  if (study.status !== "active") return { error: "Set the study to Live before inviting testers." };
+  if (!mailEnabled()) return { error: "Email isn't set up on this server. Create invite links above and send them yourself." };
+
+  const emails = [...new Set(String(form.get("emails") ?? "").split(/[\s,;]+/).map(normalizeEmail).filter(Boolean))];
+  if (emails.length === 0) return { error: "Enter at least one email address." };
+  if (emails.length > MAX_EMAILS_PER_SEND) return { error: `Send to at most ${MAX_EMAILS_PER_SEND} addresses at a time.` };
+  const invalid = emails.filter((e) => !EMAIL.test(e));
+  if (invalid.length) return { error: `These don't look like email addresses: ${invalid.slice(0, 5).join(", ")}` };
+  for (const _ of emails) {
+    const limited = await checkLimits([RULES.testerEmailOrg, user.orgId]);
+    if (limited) return { error: limited };
+  }
+
+  const note = String(form.get("note") ?? "").trim().slice(0, 1000);
+  for (const email of emails) {
+    const invite = await createInvite(user.orgId, studyId, `Emailed ${maskEmail(email)}`);
+    await sendMail({
+      to: email,
+      subject: `${user.orgName} invited you to a short usability test`,
+      text: [
+        `${user.orgName} would like your help testing "${study.name}". You'll be asked to try a few tasks while your screen or the site is recorded, and to answer a few questions.`,
+        ...(note ? ["", note] : []),
+        "",
+        "Start the test here:",
+        `${env.publicUrl}/t/${invite!.token}`,
+        "",
+        "You'll see exactly what is recorded and can agree or decline before anything starts.",
+      ].join("\n"),
+    });
+  }
+  revalidatePath(`/studies/${studyId}`);
+  return { notice: `Sent ${emails.length} invitation${emails.length === 1 ? "" : "s"}.` };
 }
