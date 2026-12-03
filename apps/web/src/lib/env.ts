@@ -22,6 +22,9 @@ export const env = {
     });
   },
   get publicUrl() {
+    // On Vercel, fall back to the project's production domain until a custom domain is set.
+    const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    if (!process.env.PUBLIC_URL && vercel) return `https://${vercel}`;
     return required("PUBLIC_URL").replace(/\/$/, "");
   },
   get authSecret() {

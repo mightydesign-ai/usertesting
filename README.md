@@ -60,6 +60,12 @@ The end-to-end test signs up, creates all three study types, visits a separate "
 - Task success is detected from the URL.
 - Results show up in the dashboard.
 
+## Deploy
+
+- **Free test copy:** Vercel (Montréal) + Supabase (Canada) for the database and file storage. Step by step: [docs/deploy-vercel.md](docs/deploy-vercel.md).
+- `GET /api/health` returns 200 when the app can reach its database and 503 when it can't, for uptime monitors.
+- Migrations run before each build on Vercel (`apps/web/vercel.json`). An advisory lock lets only one runner apply them at a time.
+
 ## How it fits together
 
 - **Organizations pick a region at signup.** Each deployment serves one region (`REGION`). Ingest refuses organizations from other regions, so tester data stays in its region's database and storage. A future global control plane would route signups to the right regional deployment. This prototype runs one region.

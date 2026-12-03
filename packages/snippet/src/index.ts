@@ -28,6 +28,8 @@ const FLUSH_MS = 5000;
 const MAX_BUFFER = 400;
 // Upper bound on events held in memory while the server asks us to slow down.
 const MAX_BUFFERED = 2000;
+// Largest request body we send, in characters: below Vercel's 4.5 MB limit even if every character takes 3 bytes.
+const MAX_BODY = 1_500_000;
 const TASK_TOKEN_KEY = "ut_task_token";
 
 // Storage can throw (privacy modes, blocked cookies); every access is guarded.
@@ -84,14 +86,23 @@ function startRecording(sessionId: string, token: string, masking: MaskingConfig
   // When the server says we're sending too fast (429), hold events until this time.
   let pausedUntil = 0;
 
-  const send = (keepalive = false) => {
-    if (buffer.length === 0) return;
-    if (!keepalive && Date.now() < pausedUntil) return;
-    const events = buffer;
+  const post = (events: unknown[], keepalive: boolean) => {
     const body = JSON.stringify(events);
-    buffer = [];
-    sending = sending.then(() =>
-      fetch(api(`/sessions/${sessionId}/chunks`), {
+    // Hosts cap request bodies (Vercel at 4.5 MB), so a big batch is split in half until it fits.
+    // One event bigger than that (a huge page snapshot) can't be split and is sent as is.
+    if (body.length > MAX_BODY && events.length > 1) {
+      const mid = Math.ceil(events.length / 2);
+      post(events.slice(0, mid), keepalive);
+      post(events.slice(mid), keepalive);
+      return;
+    }
+    sending = sending.then(() => {
+      // After a 429, later batches from the same flush go back in the queue instead of being sent.
+      if (Date.now() < pausedUntil) {
+        buffer = events.concat(buffer).slice(0, MAX_BUFFERED);
+        return;
+      }
+      return fetch(api(`/sessions/${sessionId}/chunks`), {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body,
@@ -106,8 +117,16 @@ function startRecording(sessionId: string, token: string, masking: MaskingConfig
           buffer = events.concat(buffer).slice(0, MAX_BUFFERED);
         },
         () => undefined
-      )
-    );
+      );
+    });
+  };
+
+  const send = (keepalive = false) => {
+    if (buffer.length === 0) return;
+    if (!keepalive && Date.now() < pausedUntil) return;
+    const events = buffer;
+    buffer = [];
+    post(events, keepalive);
   };
 
   record({

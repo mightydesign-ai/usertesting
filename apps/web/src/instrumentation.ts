@@ -6,6 +6,8 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // Serverless hosts don't keep a process running; Vercel calls the sweep from a cron job instead (vercel.json).
+  if (process.env.VERCEL) return;
   const minutes = Number(process.env.RETENTION_SWEEP_MINUTES ?? "60");
   if (!Number.isFinite(minutes) || minutes <= 0) return;
   const { sweepExpired } = await import("./lib/retention");
