@@ -15,6 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Link href="/">Studies</Link>
           <Link href="/sessions">Sessions</Link>
           <Link href="/install">Install snippet</Link>
+          <Link href="/settings">Settings</Link>
         </nav>
         <span className="who">
           {user.orgName} · region {user.region.toUpperCase()} · {user.email}

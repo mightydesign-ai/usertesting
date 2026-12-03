@@ -6,7 +6,10 @@
 // A tiny "customer site" is served on another port so the snippet runs cross-origin, as in production.
 import http from "node:http";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
+import pg from "pg";
 
 // The environment provides Playwright globally; require() finds it via NODE_PATH.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -17,6 +20,8 @@ const SITE = `http://localhost:${SITE_PORT}`;
 const SECRET = "4111-1111-1111-1111";
 const email = `e2e+${Date.now()}@example.com`;
 const step = (msg) => console.log(`• ${msg}`);
+// The retention sweep endpoint needs CRON_SECRET; the app under test must be started with the same value.
+const CRON_SECRET = process.env.CRON_SECRET ?? "";
 
 let publicKey = "";
 const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
@@ -191,6 +196,70 @@ try {
     await r.waitForSelector("[data-testid=session-video]", { timeout: 15000 });
   }
   await tester2.close();
+
+  step("each session shows when it will be deleted automatically");
+  await r.goto(`${BASE}/sessions/${sessionId}`);
+  await r.waitForSelector("text=deleted automatically on");
+
+  step("an owner shortens the retention period in settings");
+  await r.goto(`${BASE}/settings`);
+  await r.selectOption("#retentionDays", "30");
+  await r.click("button:has-text('Save')");
+  await r.waitForSelector("[role=status]:has-text('kept for 30 days')");
+
+  if (CRON_SECRET && process.env.DATABASE_URL) {
+    step("the retention sweep deletes a recording older than the period, files included");
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const { rows } = await db.query("SELECT org_id FROM sessions WHERE id = $1", [sessionId]);
+    const storageDir = path.resolve("apps/web", process.env.STORAGE_DIR ?? "./data/storage", "orgs", rows[0].org_id, "sessions", sessionId);
+    const checkFiles = process.env.STORAGE_DRIVER !== "s3";
+    if (checkFiles) assert.ok(existsSync(storageDir), `recording files should exist at ${storageDir}`);
+    await db.query("UPDATE sessions SET started_at = now() - interval '31 days' WHERE id = $1", [sessionId]);
+    await db.end();
+    assert.equal((await r.request.post(`${BASE}/api/internal/retention`)).status(), 404, "the sweep endpoint needs the secret");
+    const sweep = await r.request.post(`${BASE}/api/internal/retention`, { headers: { Authorization: `Bearer ${CRON_SECRET}` } });
+    assert.equal(sweep.status(), 200);
+    assert.ok((await sweep.json()).sessions >= 1, "the sweep should delete the old session");
+    assert.equal((await r.request.get(`${BASE}/api/app/sessions/${sessionId}/recording`)).status(), 404);
+    if (checkFiles) assert.ok(!existsSync(storageDir), "recording files should be gone");
+  } else {
+    console.log("  (skipped the retention sweep check: set CRON_SECRET and DATABASE_URL to run it)");
+  }
+
+  step("a researcher deletes one tester's session by hand");
+  await r.goto(taskUrl);
+  await r.click("table a[href^='/sessions/']");
+  await r.waitForURL(/\/sessions\//);
+  const manualId = r.url().split("/").pop();
+  await r.click("summary:has-text('Delete session')");
+  await r.click("button:has-text('Delete session permanently')");
+  await r.waitForSelector("[role=status]:has-text('Session deleted.')");
+  assert.equal((await r.request.get(`${BASE}/api/app/sessions/${manualId}/recording`)).status(), 404);
+
+  step("an owner deletes a whole study");
+  await r.goto(surveyUrl);
+  await r.click("summary:has-text('Delete study')");
+  await r.click("button:has-text('Delete study permanently')");
+  await r.waitForSelector("[role=status]:has-text('Study deleted.')");
+  assert.ok(!(await r.isVisible("text=Pricing NPS")), "the deleted study should be gone from the list");
+  assert.equal((await r.goto(surveyUrl)).status(), 404);
+
+  step("repeated failed logins for one email are rate limited");
+  const attacker = await browser.newContext();
+  const a = await attacker.newPage();
+  await a.goto(`${BASE}/login`);
+  const target = `nobody+${Date.now()}@example.com`;
+  let limited = false;
+  for (let i = 0; i < 15 && !limited; i++) {
+    await a.fill("#email", target);
+    await a.fill("#password", "wrong password");
+    await Promise.all([a.waitForResponse((res) => res.request().method() === "POST"), a.click("button[type=submit]")]);
+    await a.waitForFunction(() => !document.querySelector("button[type=submit]")?.disabled);
+    limited = (await a.textContent("[role=alert]"))?.includes("Too many attempts") ?? false;
+  }
+  assert.ok(limited, "login should be rate limited after 10 failures");
+  await attacker.close();
 
   console.log("\nE2E smoke test passed");
 } catch (err) {

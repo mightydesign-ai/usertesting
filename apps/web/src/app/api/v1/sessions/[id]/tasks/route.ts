@@ -1,5 +1,6 @@
 import { clampNumber } from "@usertest/core";
 import { HttpError, handle, json, preflight, readJson, uploadClaims } from "@/lib/http";
+import { RULES, clientIp, limit } from "@/lib/rateLimit";
 import { getStudy, saveTaskResult } from "@/lib/repo";
 
 export const OPTIONS = preflight;
@@ -11,6 +12,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   const { id } = await ctx.params;
   const claims = await uploadClaims(req);
   if (claims.sid !== id || !claims.study) throw new HttpError(403, "Token is for a different session");
+  await limit([RULES.taskResultSession, id]);
 
   const body = await readJson<Body>(req, 4 * 1024);
   const study = await getStudy(claims.org, claims.study);

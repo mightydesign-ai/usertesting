@@ -1,5 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { HttpError, handle, json, preflight, readBody, uploadClaims } from "@/lib/http";
+import { RULES, clientIp, limit } from "@/lib/rateLimit";
 import { reserveChunk, saveChunk, sessionForUpload } from "@/lib/repo";
 import { chunkKey, storage } from "@/lib/storage";
 
@@ -18,6 +19,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   const { id } = await ctx.params;
   const claims = await uploadClaims(req);
   if (claims.sid !== id) throw new HttpError(403, "Token is for a different session");
+  await limit([RULES.chunkSession, id], [RULES.chunkIp, clientIp(req.headers)]);
 
   const session = await sessionForUpload(claims.org, id);
   if (!session) throw new HttpError(404, "Unknown session");

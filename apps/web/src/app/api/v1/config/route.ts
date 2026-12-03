@@ -1,6 +1,7 @@
 import { normalizeRecordingConfig, normalizeSurveyConfig } from "@usertest/core";
 import { env } from "@/lib/env";
 import { HttpError, handle, json, preflight } from "@/lib/http";
+import { RULES, clientIp, limit } from "@/lib/rateLimit";
 import { activeStudiesForOrg, orgByPublicKey } from "@/lib/repo";
 
 export const OPTIONS = preflight;
@@ -10,6 +11,7 @@ export const OPTIONS = preflight;
  * and its active surveys. The snippet applies sampling and targeting in the browser.
  */
 export const GET = handle(async (req: Request) => {
+  await limit([RULES.configIp, clientIp(req.headers)]);
   const key = new URL(req.url).searchParams.get("key") ?? "";
   const org = key ? await orgByPublicKey(key) : undefined;
   if (!org) throw new HttpError(404, "Unknown key");

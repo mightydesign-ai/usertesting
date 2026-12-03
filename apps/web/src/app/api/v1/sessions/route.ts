@@ -1,5 +1,6 @@
 import { env } from "@/lib/env";
 import { HttpError, handle, json, preflight, readJson } from "@/lib/http";
+import { RULES, clientIp, limit } from "@/lib/rateLimit";
 import { createSession, getStudy, inviteForRunner, isUuid, orgByPublicKey } from "@/lib/repo";
 import { signUploadToken } from "@/lib/tokens";
 
@@ -17,6 +18,7 @@ type Body = {
 
 /** Starts a recording session and returns an upload token that can only write to it. */
 export const POST = handle(async (req: Request) => {
+  await limit([RULES.sessionStartIp, clientIp(req.headers)]);
   const body = await readJson<Body>(req, 8 * 1024);
   const kind = body.kind === "video" ? "video" : "rrweb_dom";
   const pageUrl = typeof body.pageUrl === "string" ? body.pageUrl.slice(0, 2000) : null;
@@ -49,6 +51,7 @@ export const POST = handle(async (req: Request) => {
   }
 
   if (region !== env.region) throw new HttpError(421, `This organization lives in region "${region}"`);
+  await limit([RULES.sessionStartOrg, orgId]);
 
   const session = await createSession({ orgId, studyId, inviteId, kind, pageUrl, userAgent });
   const token = await signUploadToken({ sid: session.id, org: orgId, study: studyId }, env.authSecret);

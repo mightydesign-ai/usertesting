@@ -26,6 +26,8 @@ declare global {
 
 const FLUSH_MS = 5000;
 const MAX_BUFFER = 400;
+// Upper bound on events held in memory while the server asks us to slow down.
+const MAX_BUFFERED = 2000;
 const TASK_TOKEN_KEY = "ut_task_token";
 
 // Storage can throw (privacy modes, blocked cookies); every access is guarded.
@@ -79,10 +81,14 @@ function startRecording(sessionId: string, token: string, masking: MaskingConfig
   recordingStarted = true;
   let buffer: unknown[] = [];
   let sending = Promise.resolve();
+  // When the server says we're sending too fast (429), hold events until this time.
+  let pausedUntil = 0;
 
   const send = (keepalive = false) => {
     if (buffer.length === 0) return;
-    const body = JSON.stringify(buffer);
+    if (!keepalive && Date.now() < pausedUntil) return;
+    const events = buffer;
+    const body = JSON.stringify(events);
     buffer = [];
     sending = sending.then(() =>
       fetch(api(`/sessions/${sessionId}/chunks`), {
@@ -92,7 +98,13 @@ function startRecording(sessionId: string, token: string, masking: MaskingConfig
         // keepalive lets the last batch survive page navigation (browsers cap it at 64 KB).
         keepalive: keepalive && body.length < 60000,
       }).then(
-        () => undefined,
+        (res) => {
+          if (res.status !== 429) return;
+          pausedUntil = Date.now() + (Number(res.headers.get("Retry-After")) || 30) * 1000;
+          // Put the batch back in front. If the pause runs long, the newest events are dropped
+          // rather than the oldest, because a replay needs its first full snapshot.
+          buffer = events.concat(buffer).slice(0, MAX_BUFFERED);
+        },
         () => undefined
       )
     );
@@ -100,6 +112,7 @@ function startRecording(sessionId: string, token: string, masking: MaskingConfig
 
   record({
     emit(event) {
+      if (buffer.length >= MAX_BUFFERED) return; // paused for a long time: stop buffering
       buffer.push(event);
       if (buffer.length >= MAX_BUFFER) send();
     },

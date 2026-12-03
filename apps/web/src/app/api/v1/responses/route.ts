@@ -1,8 +1,8 @@
 import { sanitizeAnswers } from "@usertest/core";
 import { env } from "@/lib/env";
 import { HttpError, handle, json, preflight, readJson } from "@/lib/http";
-import { getStudy, isUuid, orgByPublicKey } from "@/lib/repo";
-import { saveResponse } from "@/lib/repo";
+import { RULES, clientIp, limit } from "@/lib/rateLimit";
+import { getStudy, isUuid, orgByPublicKey, saveResponse } from "@/lib/repo";
 import { verifyUploadToken } from "@/lib/tokens";
 
 export const OPTIONS = preflight;
@@ -22,6 +22,7 @@ type Body = {
  * post-task answers from the runner authenticate with the session's upload token.
  */
 export const POST = handle(async (req: Request) => {
+  await limit([RULES.responseIp, clientIp(req.headers)]);
   const body = await readJson<Body>(req, 64 * 1024);
   const pageUrl = typeof body.pageUrl === "string" ? body.pageUrl.slice(0, 2000) : null;
   const header = req.headers.get("authorization") ?? "";
@@ -29,6 +30,7 @@ export const POST = handle(async (req: Request) => {
   if (header.startsWith("Bearer ")) {
     const claims = await verifyUploadToken(header.slice(7), env.authSecret);
     if (!claims || !claims.study) throw new HttpError(401, "Invalid upload token");
+    await limit([RULES.taskResultSession, claims.sid]);
     const study = await getStudy(claims.org, claims.study);
     if (!study || study.type !== "task") throw new HttpError(404, "Unknown study");
     const taskIndex = Number(body.taskIndex);
@@ -42,6 +44,7 @@ export const POST = handle(async (req: Request) => {
   const org = body.key ? await orgByPublicKey(String(body.key)) : undefined;
   if (!org) throw new HttpError(404, "Unknown key");
   if (org.region !== env.region) throw new HttpError(421, `This organization lives in region "${org.region}"`);
+  await limit([RULES.responseOrg, org.id]);
   if (!isUuid(body.studyId)) throw new HttpError(400, "studyId is required");
   const study = await getStudy(org.id, body.studyId);
   if (!study || study.type !== "survey" || study.status !== "active") throw new HttpError(404, "No active survey");

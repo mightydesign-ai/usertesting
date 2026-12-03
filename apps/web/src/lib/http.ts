@@ -9,6 +9,7 @@ import { verifyUploadToken, type UploadClaims } from "./tokens";
  */
 export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
+  "Access-Control-Expose-Headers": "Retry-After",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Max-Age": "86400",
@@ -22,12 +23,16 @@ export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: CORS_HEADERS });
 }
 
-export function error(message: string, status = 400) {
-  return json({ error: message }, status);
+export function error(message: string, status = 400, headers: Record<string, string> = {}) {
+  return NextResponse.json({ error: message }, { status, headers: { ...CORS_HEADERS, ...headers } });
 }
 
 export class HttpError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly headers: Record<string, string> = {}
+  ) {
     super(message);
   }
 }
@@ -76,7 +81,7 @@ export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response
     try {
       return await fn(...args);
     } catch (err) {
-      if (err instanceof HttpError) return error(err.message, err.status);
+      if (err instanceof HttpError) return error(err.message, err.status, err.headers);
       if (err instanceof Error && err.name === "ValidationError") return error(err.message, 400);
       console.error(err);
       return error("Internal error", 500);
