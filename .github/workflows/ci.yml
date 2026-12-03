@@ -30,6 +30,8 @@ jobs:
       STORAGE_DRIVER: local
       STORAGE_DIR: ./data/storage
       CRON_SECRET: ci-only-cron-secret-ci-only-cron-secret
+      MAIL_DRIVER: file
+      MAIL_DIR: ./data/mail
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
