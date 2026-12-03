@@ -7,8 +7,12 @@ export const dynamic = "force-dynamic";
 /**
  * Runs the retention sweep now. For hosts without long-running servers, call it from a cron job:
  *   curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<cell>/api/internal/retention
- * Disabled unless CRON_SECRET is set.
+ * Vercel Cron calls it with GET and the same header (see vercel.json). Disabled unless CRON_SECRET is set.
  */
+export async function GET(req: Request) {
+  return POST(req);
+}
+
 export async function POST(req: Request) {
   const secret = process.env.CRON_SECRET ?? "";
   const given = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
